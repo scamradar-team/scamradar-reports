@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <ExcludeByFile>
+            **/obj/**/*.cs,
+            **/bin/**/*.cs,
+            **/Program.cs,
+            **/Services/*.cs,
+            **/Protos/*.cs
+          </ExcludeByFile>
+          <Include>
+            <ModulePath>.*ScamRadar\.Reports\.Api.*</ModulePath>
+          </Include>
+          <Exclude>
+            <ModulePath>.*ScamRadar\.Reports\.Tests.*</ModulePath>
+          </Exclude>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
