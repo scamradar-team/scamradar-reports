@@ -14,12 +14,16 @@ public sealed class DomainNormalizer
 
     public bool IsDomainValid(string domain)
     {
-        if (string.IsNullOrWhiteSpace(domain))
+        if (string.IsNullOrWhiteSpace(domain) || domain.Length > 253)
         {
             return false;
         }
 
-        return domain.Contains('.') && domain.All(character =>
-            char.IsLetterOrDigit(character) || character == '.' || character == '-' || character == '_');
+        var labels = domain.Split('.');
+        return labels.Length > 1 && labels.All(label =>
+            label.Length is > 0 and <= 63 &&
+            label[0] != '-' &&
+            label[^1] != '-' &&
+            label.All(character => char.IsLetterOrDigit(character) || character == '-'));
     }
 }

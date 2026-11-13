@@ -30,7 +30,15 @@ Desde la raíz del repositorio:
 docker compose up -d postgres
 ```
 
-El servicio expone la base de datos en `localhost:5432` y usa variables de entorno seguras como `POSTGRES_DB`, `POSTGRES_USER` y `POSTGRES_PASSWORD`. No se almacenan valores reales en el código fuente.
+El servicio expone la base de datos en `localhost:5432` por defecto y usa variables de entorno seguras como `POSTGRES_DB`, `POSTGRES_USER` y `POSTGRES_PASSWORD`. Si ese puerto ya está ocupado, configura también `POSTGRES_HOST_PORT` para Compose y `POSTGRES_PORT` para la API. No se almacenan valores reales en el código fuente.
+
+`POSTGRES_PASSWORD` es obligatorio y debe configurarse en el entorno antes de iniciar Compose y la API. La API lee las credenciales de variables de entorno o de un proveedor de configuración seguro; no hay una contraseña predeterminada.
+
+Para desarrollo local también se puede guardar la contraseña con User Secrets, fuera del repositorio:
+
+```bash
+dotnet user-secrets set "Database:Password" "<tu-secreto>" --project ScamRadar.Reports.Api
+```
 
 ## Ejecutar la API
 
@@ -41,6 +49,8 @@ dotnet build
 
 dotnet run --project ScamRadar.Reports.Api/ScamRadar.Reports.Api.csproj
 ```
+
+Las migraciones se ejecutan desde la raíz con `dotnet ef migrations add InitialReportsSchema --project ScamRadar.Reports.Api` y `dotnet ef database update --project ScamRadar.Reports.Api`.
 
 ## Ejecutar pruebas
 
