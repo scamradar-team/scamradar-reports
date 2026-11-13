@@ -14,9 +14,9 @@ public sealed class ReportRequestValidator
 
     public void ValidateAdministrativeStatus(ReportReviewStatus status)
     {
-        if (status is ReportReviewStatus.Unspecified)
+        if (status is not (ReportReviewStatus.Validated or ReportReviewStatus.Discarded))
         {
-            throw new ArgumentOutOfRangeException(nameof(status), "A review status is required.");
+            throw new ArgumentOutOfRangeException(nameof(status), "A validated or discarded status is required.");
         }
     }
 }

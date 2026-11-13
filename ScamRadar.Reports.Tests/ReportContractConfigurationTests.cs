@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using ScamRadar.Reports.Api.Models;
 using ScamRadar.Reports.Api.Validators;
 
@@ -6,20 +7,33 @@ namespace ScamRadar.Reports.Tests;
 public sealed class ReportContractConfigurationTests
 {
     [Fact]
-    public void DatabaseSettingsUsesEnvironmentOverrides()
+    public void DatabaseSettingsUsesSecureConfigurationValues()
     {
-        Environment.SetEnvironmentVariable("POSTGRES_HOST", "postgres");
-        Environment.SetEnvironmentVariable("POSTGRES_PORT", "5432");
-        Environment.SetEnvironmentVariable("POSTGRES_DB", "scamradar_reports");
-        Environment.SetEnvironmentVariable("POSTGRES_USER", "scamradar");
-        Environment.SetEnvironmentVariable("POSTGRES_PASSWORD", "change_me");
+        var password = Guid.NewGuid().ToString("N");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["POSTGRES_HOST"] = "postgres",
+            ["POSTGRES_PORT"] = "5432",
+            ["POSTGRES_DB"] = "scamradar_reports",
+            ["POSTGRES_USER"] = "scamradar",
+            ["POSTGRES_PASSWORD"] = password
+        }).Build();
 
-        var settings = DatabaseSettings.FromEnvironment();
+        var settings = DatabaseSettings.FromConfiguration(configuration);
+        var connectionString = settings.ToConnectionString();
 
         Assert.Equal("postgres", settings.Host);
         Assert.Equal(5432, settings.Port);
         Assert.Equal("scamradar_reports", settings.DatabaseName);
-        Assert.Contains("Password=change_me;", settings.ToConnectionString());
+        Assert.Contains($"Password={password}", connectionString);
+    }
+
+    [Fact]
+    public void DatabaseSettingsRejectsMissingPassword()
+    {
+        var settings = new DatabaseSettings();
+
+        Assert.Throws<InvalidOperationException>(() => settings.ToConnectionString());
     }
 
     [Fact]
@@ -31,25 +45,25 @@ public sealed class ReportContractConfigurationTests
 
         Assert.Equal("example.com", normalized);
         Assert.True(normalizer.IsDomainValid(normalized));
+        Assert.False(normalizer.IsDomainValid("invalid"));
+        Assert.False(normalizer.IsDomainValid("example..com"));
+        Assert.False(normalizer.IsDomainValid("bad_domain.com"));
     }
 
     [Fact]
-    public void ReportRequestValidatorRejectsEmptyDomain()
+    public void ReportRequestValidatorRejectsEmptyDomainAndUnspecifiedStatus()
     {
         var validator = new ReportRequestValidator();
 
-        var exception = Assert.Throws<ArgumentException>(() => validator.ValidateDomain(string.Empty));
-        Assert.Equal("domain", exception.ParamName);
-    }
+        var domainException = Assert.Throws<ArgumentException>(() => validator.ValidateDomain(string.Empty));
+        var statusException = Assert.Throws<ArgumentOutOfRangeException>(
+            () => validator.ValidateAdministrativeStatus(ReportReviewStatus.Unspecified));
 
-    [Fact]
-    public void ReportRequestValidatorAcceptsAdministrativeStatus()
-    {
-        var validator = new ReportRequestValidator();
-
+        Assert.Equal("domain", domainException.ParamName);
+        Assert.Equal("status", statusException.ParamName);
         validator.ValidateAdministrativeStatus(ReportReviewStatus.Validated);
-
-        var exception = Assert.Throws<ArgumentOutOfRangeException>(() => validator.ValidateAdministrativeStatus(ReportReviewStatus.Unspecified));
-        Assert.Equal("status", exception.ParamName);
+        validator.ValidateAdministrativeStatus(ReportReviewStatus.Discarded);
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => validator.ValidateAdministrativeStatus(ReportReviewStatus.Pending));
     }
 }
