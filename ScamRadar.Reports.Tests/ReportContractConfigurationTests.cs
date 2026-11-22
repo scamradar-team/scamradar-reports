@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using ScamRadar.Reports.Api;
 using ScamRadar.Reports.Api.Models;
 using ScamRadar.Reports.Api.Validators;
 
@@ -65,5 +66,20 @@ public sealed class ReportContractConfigurationTests
         validator.ValidateAdministrativeStatus(ReportReviewStatus.Discarded);
         Assert.Throws<ArgumentOutOfRangeException>(
             () => validator.ValidateAdministrativeStatus(ReportReviewStatus.Pending));
+    }
+
+    [Fact]
+    public void GrpcContractKeepsExistingMethodsAndAddsAntecedentFields()
+    {
+        var service = ReportsReflection.Descriptor.Services.Single(item => item.Name == "Reports");
+        var methods = service.Methods.Select(item => item.Name).ToHashSet();
+
+        Assert.Contains("NormalizeDomain", methods);
+        Assert.Contains("GetReportDetail", methods);
+        Assert.Contains("ListReportHistory", methods);
+        Assert.Contains("ReviewAdministrative", methods);
+        Assert.Equal(8, ReportDetail.Descriptor.FindFieldByName("evidence_references").FieldNumber);
+        Assert.Equal(4, ReportHistoryResponse.Descriptor.FindFieldByName("pending_items").FieldNumber);
+        Assert.Equal(5, ReportHistoryResponse.Descriptor.FindFieldByName("validated_items").FieldNumber);
     }
 }

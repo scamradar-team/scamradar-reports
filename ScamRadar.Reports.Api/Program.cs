@@ -15,6 +15,21 @@ builder.Services.AddDbContext<ReportsDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("ScamRadarReportsDb")));
 builder.Services.AddSingleton<DomainNormalizer>();
 builder.Services.AddSingleton<ReportRequestValidator>();
+builder.Services.Configure<ReportEventPublisherOptions>(options =>
+{
+    options.Host = builder.Configuration["RABBITMQ_HOST"] ?? string.Empty;
+    options.Port = builder.Configuration.GetValue("RABBITMQ_PORT", 5672);
+    options.Username = builder.Configuration["RABBITMQ_USER"] ?? string.Empty;
+    options.Password = builder.Configuration["RABBITMQ_PASSWORD"] ?? string.Empty;
+    options.Exchange = builder.Configuration["RABBITMQ_EXCHANGE"] ?? options.Exchange;
+    options.Queue = builder.Configuration["RABBITMQ_QUEUE"] ?? options.Queue;
+    options.RoutingKey = builder.Configuration["RABBITMQ_ROUTING_KEY"] ?? options.RoutingKey;
+    options.MaxAttempts = builder.Configuration.GetValue("RABBITMQ_MAX_ATTEMPTS", 3);
+    options.TimeoutSeconds = builder.Configuration.GetValue("RABBITMQ_TIMEOUT_SECONDS", 5);
+    options.RetryDelayMilliseconds = builder.Configuration.GetValue("RABBITMQ_RETRY_DELAY_MS", 200);
+});
+builder.Services.AddSingleton<IConfirmedMessageTransport, RabbitMqConfirmedMessageTransport>();
+builder.Services.AddSingleton<IReportEventPublisher, ReportEventPublisher>();
 
 var app = builder.Build();
 

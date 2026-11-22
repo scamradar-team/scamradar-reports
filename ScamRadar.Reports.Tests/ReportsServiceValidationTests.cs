@@ -1,6 +1,7 @@
 using Grpc.Core;
 using Grpc.Core.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using ScamRadar.Reports.Api;
 using ScamRadar.Reports.Api.Data;
 using ScamRadar.Reports.Api.Models;
@@ -65,6 +66,19 @@ public sealed class ReportsServiceValidationTests
     }
 
     [Fact]
+    public async Task ListReportHistoryReturnsGrpcInternalWhenDatabaseFails()
+    {
+        var database = CreateDatabase();
+        var service = CreateService(database);
+        await database.DisposeAsync();
+
+        var exception = await Assert.ThrowsAsync<RpcException>(() => service.ListReportHistory(
+            new ReportHistoryRequest { Domain = "example.com" }, CreateCallContext()));
+
+        Assert.Equal(StatusCode.Internal, exception.StatusCode);
+    }
+
+    [Fact]
     public async Task ReviewAdministrativeReturnsNotFoundForUnknownReport()
     {
         await using var database = CreateDatabase();
@@ -88,7 +102,8 @@ public sealed class ReportsServiceValidationTests
             .Options);
 
     private static ReportsService CreateService(ReportsDbContext database) =>
-        new(database, new DomainNormalizer(), new ReportRequestValidator());
+        new(database, new DomainNormalizer(), new ReportRequestValidator(),
+            new RecordingReportEventPublisher(), NullLogger<ReportsService>.Instance);
 
     private static ServerCallContext CreateCallContext() => TestServerCallContext.Create(
         "test", "localhost", DateTime.UtcNow.AddMinutes(1), new Metadata(), CancellationToken.None,
