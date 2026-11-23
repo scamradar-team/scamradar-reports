@@ -16,6 +16,8 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
         report.Property(item => item.Domain).HasColumnName("domain").HasMaxLength(253).IsRequired();
         report.Property(item => item.OriginalUrl).HasColumnName("original_url").HasMaxLength(2048).IsRequired();
         report.Property(item => item.DeclaredSeller).HasColumnName("declared_seller").HasMaxLength(255).IsRequired();
+        report.Property(item => item.EvidenceReferences).HasColumnName("evidence_references")
+            .HasColumnType("text[]").HasDefaultValueSql("'{}'::text[]").IsRequired();
         report.Property(item => item.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         report.Property(item => item.ReviewReason).HasColumnName("review_reason").HasMaxLength(2000);
         report.Property(item => item.ReviewedAt).HasColumnName("reviewed_at").HasColumnType("timestamp with time zone");

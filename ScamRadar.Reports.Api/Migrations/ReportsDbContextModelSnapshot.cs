@@ -44,6 +44,12 @@ namespace ScamRadar.Reports.Api.Migrations
                         .HasColumnType("character varying(253)")
                         .HasColumnName("domain");
 
+                    b.Property<string[]>("EvidenceReferences")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("evidence_references")
+                        .HasDefaultValueSql("'{}'::text[]");
+
                     b.Property<string>("OriginalUrl")
                         .IsRequired()
                         .HasMaxLength(2048)
