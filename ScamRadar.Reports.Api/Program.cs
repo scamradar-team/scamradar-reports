@@ -7,12 +7,12 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddEnvironmentVariables();
 
-var databaseSettings = DatabaseSettings.FromConfiguration(builder.Configuration);
-builder.Configuration["ConnectionStrings:ScamRadarReportsDb"] = databaseSettings.ToConnectionString();
+builder.Configuration["ConnectionStrings:ReportsDb"] =
+    DatabaseSettings.ResolveConnectionString(builder.Configuration);
 
 builder.Services.AddGrpc();
 builder.Services.AddDbContext<ReportsDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("ScamRadarReportsDb")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("ReportsDb")));
 builder.Services.AddSingleton<DomainNormalizer>();
 builder.Services.AddSingleton<ReportRequestValidator>();
 builder.Services.Configure<ReportEventPublisherOptions>(options =>
@@ -32,6 +32,15 @@ builder.Services.AddSingleton<IConfirmedMessageTransport, RabbitMqConfirmedMessa
 builder.Services.AddSingleton<IReportEventPublisher, ReportEventPublisher>();
 
 var app = builder.Build();
+
+if (args.Contains("--migrate-only", StringComparer.Ordinal))
+{
+    await DatabaseMigrationRunner.ApplyAsync(
+        app.Services,
+        app.Logger,
+        app.Lifetime.ApplicationStopping);
+    return;
+}
 
 app.MapGrpcService<ReportsService>();
 app.MapGet("/", () => "Communication with gRPC endpoints must be made through a gRPC client.");

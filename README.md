@@ -19,7 +19,7 @@ ScamRadar Reports es un microservicio de C# construido con ASP.NET Core, gRPC, E
 - `ScamRadar.Reports.Api/Validators/`: validación y normalización de dominios.
 - `ScamRadar.Reports.Tests/`: pruebas de configuración y validación del contrato.
 
-La arquitectura, los métodos principales y el procedimiento de migraciones están en [docs/architecture.md](docs/architecture.md).
+La arquitectura y los métodos principales están en [docs/architecture.md](docs/architecture.md). La configuración de PostgreSQL, las migraciones y la comprobación de persistencia se documentan en [docs/database.md](docs/database.md).
 
 ## Requisitos locales
 

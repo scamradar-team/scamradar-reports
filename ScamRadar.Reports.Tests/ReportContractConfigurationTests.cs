@@ -38,6 +38,68 @@ public sealed class ReportContractConfigurationTests
     }
 
     [Fact]
+    public void DatabaseSettingsRejectsMissingConnectionConfiguration()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+
+        Assert.Throws<InvalidOperationException>(
+            () => DatabaseSettings.ResolveConnectionString(configuration));
+    }
+
+    [Fact]
+    public void DatabaseSettingsRejectsPlaceholderValues()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["POSTGRES_HOST"] = "postgres",
+            ["POSTGRES_DB"] = "reports",
+            ["POSTGRES_USER"] = "reports",
+            ["POSTGRES_PASSWORD"] = "<POSTGRES_PASSWORD>"
+        }).Build();
+
+        Assert.Throws<InvalidOperationException>(
+            () => DatabaseSettings.ResolveConnectionString(configuration));
+    }
+
+    [Fact]
+    public void DatabaseSettingsResolvesDirectConnectionString()
+    {
+        const string connectionString =
+            "Host=postgres;Port=5432;Database=reports;Username=reports;Password=test-only-value";
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:ReportsDb"] = connectionString
+        }).Build();
+
+        var resolved = DatabaseSettings.ResolveConnectionString(configuration);
+        var settings = new Npgsql.NpgsqlConnectionStringBuilder(resolved);
+
+        Assert.Equal("postgres", settings.Host);
+        Assert.Equal("reports", settings.Database);
+        Assert.Equal("test-only-value", settings.Password);
+    }
+
+    [Fact]
+    public void DatabaseSettingsResolvesJobEnvironmentVariables()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["POSTGRES_HOST"] = "postgres-reports",
+            ["POSTGRES_PORT"] = "5432",
+            ["POSTGRES_DB"] = "reports",
+            ["POSTGRES_USER"] = "reports",
+            ["POSTGRES_PASSWORD"] = "test-only-value"
+        }).Build();
+
+        var resolved = DatabaseSettings.ResolveConnectionString(configuration);
+        var settings = new Npgsql.NpgsqlConnectionStringBuilder(resolved);
+
+        Assert.Equal("postgres-reports", settings.Host);
+        Assert.Equal("reports", settings.Database);
+        Assert.Equal("test-only-value", settings.Password);
+    }
+
+    [Fact]
     public void DomainNormalizerRemovesTrailingDotAndLowercasesDomain()
     {
         var normalizer = new DomainNormalizer();
