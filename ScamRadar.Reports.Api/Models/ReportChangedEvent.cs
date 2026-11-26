@@ -6,4 +6,5 @@ public sealed record ReportChangedEvent(
     string Domain,
     ReportReviewStatus Status,
     DateTime ChangedAt,
-    string[] EvidenceReferences);
+    string[] EvidenceReferences,
+    string? CorrelationId = null);

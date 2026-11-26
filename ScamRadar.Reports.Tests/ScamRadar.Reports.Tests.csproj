@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <ExcludeByFile>**/obj/**/*.cs,**/bin/**/*.cs,**/Protos/**/*.cs,**/Migrations/**/*.cs</ExcludeByFile>
+    <ExcludeByFile>**/obj/**/*.cs,**/bin/**/*.cs,**/Protos/**/*.cs,**/Migrations/*.Designer.cs</ExcludeByFile>
   </PropertyGroup>
 
   <ItemGroup>

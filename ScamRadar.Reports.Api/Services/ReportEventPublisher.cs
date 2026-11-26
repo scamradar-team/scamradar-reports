@@ -23,7 +23,14 @@ public sealed class ReportEventPublisher(
             throw new InvalidOperationException("RabbitMQ retry and timeout settings are invalid.");
         }
 
-        var payload = JsonSerializer.SerializeToUtf8Bytes(reportEvent, JsonOptions);
+        if (reportEvent.Status != ReportReviewStatus.Validated) return;
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            reportEvent.EventId, EventType = "ReportValidated", SchemaVersion = 1,
+            OccurredAt = reportEvent.ChangedAt,
+            CorrelationId = reportEvent.CorrelationId ?? reportEvent.EventId.ToString(),
+            Payload = new { reportEvent.ReportId, reportEvent.Domain }
+        }, JsonOptions);
         for (var attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();

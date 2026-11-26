@@ -103,9 +103,7 @@ public sealed class ReportsServiceValidationTests
 
     private static ReportsService CreateService(ReportsDbContext database) =>
         new(database, new DomainNormalizer(), new ReportRequestValidator(),
-            new RecordingReportEventPublisher(), NullLogger<ReportsService>.Instance);
+            new RecordingReportEventPublisher(), NullLogger<ReportsService>.Instance, TestCalls.Security);
 
-    private static ServerCallContext CreateCallContext() => TestServerCallContext.Create(
-        "test", "localhost", DateTime.UtcNow.AddMinutes(1), new Metadata(), CancellationToken.None,
-        "ipv4:127.0.0.1:8080", null, null, _ => Task.CompletedTask, () => new WriteOptions(), _ => { });
+    private static ServerCallContext CreateCallContext() => TestCalls.Create();
 }

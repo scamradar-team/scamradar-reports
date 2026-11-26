@@ -1,0 +1,11 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0
+WORKDIR /src
+COPY ScamRadar.Reports.Api/ScamRadar.Reports.Api.csproj ScamRadar.Reports.Api/
+COPY ScamRadar.Reports.Tests/ScamRadar.Reports.Tests.csproj ScamRadar.Reports.Tests/
+COPY ScamRadar.Reports.sln ./
+RUN dotnet restore ScamRadar.Reports.sln
+COPY ScamRadar.Reports.Api/ ScamRadar.Reports.Api/
+COPY ScamRadar.Reports.Tests/ ScamRadar.Reports.Tests/
+RUN dotnet test ScamRadar.Reports.sln --configuration Release --no-restore \
+    /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura \
+    /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total

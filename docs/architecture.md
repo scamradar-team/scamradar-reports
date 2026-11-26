@@ -1,61 +1,38 @@
 # Arquitectura de ScamRadar Reports
 
-## Módulos
+El microservicio usa ASP.NET Core para alojar dos servicios gRPC, EF Core/Npgsql para PostgreSQL y RabbitMQ para entregar el evento de validación. La API de reportes legacy permanece separada del contrato de flujo añadido en `scamradar.reports.v1`.
 
-- `Program.cs`: configura ASP.NET Core, gRPC, PostgreSQL, validadores y publicación de eventos.
-- `Protos/reports.proto`: contrato protobuf del servicio gRPC `Reports`.
-- `Services/ReportsService.cs`: lógica de consulta y revisión de reportes.
-- `Validators/`: validación de solicitudes y normalización de dominios.
-- `Data/ReportsDbContext.cs` y `Models/`: persistencia EF Core, entidades y opciones de base de datos.
-- `Services/ReportEventPublisher.cs`: serializa cambios y reintenta su publicación; `RabbitMqConfirmedMessageTransport` declara recursos durables y espera confirmación del broker.
-- `ScamRadar.Reports.Tests/`: pruebas xUnit de contrato, validación, servicio y entrega de eventos.
+## Componentes
 
-## Servicio gRPC y métodos principales
+- `ScamRadar.Reports.Api/Program.cs`: registra contexto, normalizador, identidad, servicios gRPC, dispatcher y worker de outbox. El argumento `--migrate-only` ejecuta migraciones y termina.
+- `ScamRadar.Reports.Api/Protos/`: contiene `reports.proto` (contrato preservado) y `report_workflow.proto` (extensión versionada).
+- `ScamRadar.Reports.Api/Services/ReportsService*.cs`: consultas y operación administrativa legacy.
+- `ScamRadar.Reports.Api/Services/ReportWorkflow*.cs`: creación, lectura, listado pendiente y revisión con control de versión.
+- `ScamRadar.Reports.Api/Services/ReportOutbox*.cs`: selección, bloqueo y entrega de eventos persistidos.
+- `ScamRadar.Reports.Api/Data/` y `Models/`: mapeo EF Core y entidades del dominio/persistencia.
+- `ScamRadar.Reports.Api/Security/`: lectura y validación de identidad transportada en metadata interna.
+- `ScamRadar.Reports.Api/Validators/`: normalización IDN y validación de dominio/estado.
+- `ScamRadar.Reports.Api/Migrations/`: evolución del esquema PostgreSQL.
+- `ScamRadar.Reports.Tests/`: pruebas unitarias y de servicio; no representa por sí sola verificación de integración con infraestructura real.
 
-El servicio `Reports` ofrece:
+## Límites de los contratos
 
-- `NormalizeDomain`: normaliza el dominio (espacios, punto final y minúsculas) y valida su formato.
-- `GetReportDetail`: obtiene el detalle por identificador y dominio normalizado.
-- `ListReportHistory`: devuelve páginas de reportes pendientes y validados, sus recuentos y el token de continuación.
-- `ReviewAdministrative`: valida y persiste el cambio de estado pendiente a validado o descartado; publica el evento confirmado hacia Tracking.
+Los métodos `NormalizeDomain`, `GetReportDetail` y `ListReportHistory` siguen en el paquete `reports`. Conservan su acceso sin metadata de identidad y no devuelven los campos nuevos de descripción ni propietario. Son interfaces legacy; no deben confundirse con las operaciones privadas del nuevo flujo.
 
-`DomainNormalizer` implementa `NormalizeDomain` e `IsDomainValid`; `ReportRequestValidator` valida dominios y estados administrativos. Los errores RPC distinguen argumentos inválidos, registros inexistentes, fallos internos de base de datos y fallos de entrega del evento.
+El servicio `scamradar.reports.v1.ReportWorkflow` recibe identidad autenticada en metadata interna para crear y leer reportes. La revisión requiere rol `ADMIN`. El BFF debe proporcionar la identidad del usuario autenticado; no debe aceptar del cliente el propietario como argumento. Para el RPC legacy `ReviewAdministrative`, el revisor indicado por el cliente no es autoridad: se ignora y se requiere identidad administrativa válida.
 
-## Migraciones EF Core
+## Revisión y consistencia
 
-Las migraciones están en `ScamRadar.Reports.Api/Migrations/`:
+Una revisión cambia un reporte de `PENDING` a `VALIDATED` o `DISCARDED`, guarda motivo, fecha, revisor y versión anterior, y aumenta la versión del reporte. EF Core usa `version` como token de concurrencia. La revisión y su fila de outbox se guardan con un único `SaveChanges`; la entrega de red ocurre después del commit.
 
-- `20261112225225_InitialReportsSchema`: crea `reports` y el índice `ix_reports_domain`.
-- `20261122000000_AddEvidenceReferences`: agrega `evidence_references` como `text[]` no nulo; las filas existentes reciben un arreglo vacío.
+Una repetición equivalente del mismo administrador, decisión, motivo y versión esperada devuelve el resultado ya persistido con la misma versión, fecha y evento. Una repetición distinta o una carrera de versión devuelve `ABORTED`. Si la entrega no se confirma, el estado sigue persistido y el RPC informa `UNAVAILABLE`; una repetición equivalente no crea otra revisión ni otro `eventId`.
 
-Configure PostgreSQL mediante variables externas (`POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`). Instale la herramienta EF Core si aún no está disponible y aplique las migraciones desde la raíz:
+## Evento y transporte
 
-```bash
-dotnet tool install --global dotnet-ef --version 8.0.8
-dotnet ef database update --project ScamRadar.Reports.Api/ScamRadar.Reports.Api.csproj
-```
+Solo `VALIDATED` produce el evento `ReportValidated` versión de esquema 1. La fila de outbox permite recuperar mensajes no confirmados tras una interrupción. El dispatcher bloquea la fila PostgreSQL con `FOR UPDATE`, limita a cinco los intentos de entrega por evento y el transporte permite hasta tres intentos por entrega. El worker consulta lotes de hasta 20 filas cada cinco segundos. La política completa, esquema y límite operativo están en [report-workflow.md](report-workflow.md).
 
-La reversión se realiza con `dotnet ef database update <migración-anterior>`; no elimine la base de datos para revertir cambios.
+El productor declara únicamente el exchange durable topic `scamradar.events` y publica persistentemente con `mandatory` y confirmación del broker, usando la clave `report.validated.v1`. La cola la declaran los consumidores. El ACK confirma aceptación del broker, no procesamiento del consumidor.
 
-## Pruebas y cobertura
+## Ejecución y validación
 
-Desde la raíz, restaure dependencias y ejecute las pruebas con Coverlet. El umbral agregado de líneas es 60 % y hace fallar el comando si no se alcanza:
-
-```bash
-dotnet restore ScamRadar.Reports.sln
-dotnet test ScamRadar.Reports.sln --configuration Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total
-```
-
-La cobertura excluye el código protobuf generado y los archivos de migraciones EF Core; así mide el código mantenido de la aplicación.
-
-## Imagen Docker
-
-El `Dockerfile` publica la API .NET 8 en una imagen runtime .NET 8, como usuario no-root, en el puerto 8080. No incluye credenciales: suministre `POSTGRES_PASSWORD` desde el entorno y configure la conexión al servicio PostgreSQL correspondiente.
-
-```bash
-docker build -t scamradar-reports:local .
-: "${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD en el entorno}"
-docker run --rm --publish 8080:8080 --env POSTGRES_PASSWORD scamradar-reports:local
-```
-
-La API requiere contraseña de PostgreSQL incluso antes de aceptar solicitudes. El comando anterior deja la aplicación en primer plano; deténgala con `Ctrl+C` y Docker eliminará el contenedor temporal. En Compose, use el servicio `postgres` como `POSTGRES_HOST`; fuera de esa red indique el host accesible desde el contenedor.
+La configuración de base de datos y migraciones se explica en [database.md](database.md). Los comandos locales de build/test y Docker deben considerarse instrucciones, no evidencia de que se hayan ejecutado en esta rama. La validación integral de la tarea queda pendiente hasta contar con la configuración de pruebas Docker y revisar los resultados de integración.

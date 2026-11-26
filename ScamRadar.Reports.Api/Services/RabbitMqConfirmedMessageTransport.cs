@@ -23,13 +23,14 @@ public sealed class RabbitMqConfirmedMessageTransport(
             using var connection = CreateConnection(settings, timeout);
             using var channel = connection.CreateModel();
             channel.ExchangeDeclare(settings.Exchange, ExchangeType.Topic, durable: true);
-            channel.QueueDeclare(settings.Queue, durable: true, exclusive: false, autoDelete: false);
-            channel.QueueBind(settings.Queue, settings.Exchange, settings.RoutingKey);
             channel.ConfirmSelect();
 
             var properties = channel.CreateBasicProperties();
             properties.Persistent = true;
             properties.ContentType = "application/json";
+            using var document = System.Text.Json.JsonDocument.Parse(payload);
+            properties.MessageId = document.RootElement.GetProperty("eventId").GetString();
+            properties.CorrelationId = document.RootElement.GetProperty("correlationId").GetString();
             var returned = false;
             channel.BasicReturn += (_, _) => returned = true;
             channel.BasicPublish(settings.Exchange, settings.RoutingKey, mandatory: true, properties, payload);

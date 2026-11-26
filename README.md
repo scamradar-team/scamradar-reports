@@ -1,14 +1,14 @@
 # ScamRadar Reports
 
-ScamRadar Reports es un microservicio de C# construido con ASP.NET Core, gRPC, Entity Framework Core y PostgreSQL. Su responsabilidad principal es gestionar reportes de dominios, consultar antecedentes por dominio normalizado y soportar la revisión administrativa del equipo.
+ScamRadar Reports es un microservicio de C# construido con ASP.NET Core, gRPC, Entity Framework Core y PostgreSQL. Gestiona reportes de dominios, consultas legacy de antecedentes por dominio y un flujo autenticado de creación, consulta por propietario y revisión administrativa.
 
 ## Propósito
 
 - Registrar reportes de actividad sospechosa por dominio.
 - Normalizar y consultar dominios antes de comparar antecedentes.
 - Recuperar detalles y historial de un reporte para análisis interno.
-- Permitir la revisión administrativa con estados: pendiente, validado y descartado.
-- Publicar cambios de estado de reportes hacia Tracking mediante RabbitMQ.
+- Mantener reportes nuevos en estado `PENDING` hasta una decisión administrativa `VALIDATED` o `DISCARDED`, conservando el motivo y el historial de revisión.
+- Emitir `ReportValidated` mediante un outbox PostgreSQL y RabbitMQ solo para reportes validados.
 
 ## Estructura del proyecto
 
@@ -19,7 +19,7 @@ ScamRadar Reports es un microservicio de C# construido con ASP.NET Core, gRPC, E
 - `ScamRadar.Reports.Api/Validators/`: validación y normalización de dominios.
 - `ScamRadar.Reports.Tests/`: pruebas de configuración y validación del contrato.
 
-La arquitectura y los métodos principales están en [docs/architecture.md](docs/architecture.md). La configuración de PostgreSQL, las migraciones y la comprobación de persistencia se documentan en [docs/database.md](docs/database.md).
+La arquitectura y los métodos principales están en [docs/architecture.md](docs/architecture.md). El contrato, la identidad interna, las reglas de revisión y la entrega de eventos se describen en [docs/report-workflow.md](docs/report-workflow.md). La configuración de PostgreSQL y las migraciones se documentan en [docs/database.md](docs/database.md).
 
 ## Requisitos locales
 
@@ -67,35 +67,53 @@ La migración `AddEvidenceReferences` añade `evidence_references` como arreglo 
 dotnet test --settings coverlet.runsettings --collect:"XPlat Code Coverage"
 ```
 
-## Contrato de consultas gRPC
+## Contratos gRPC
 
-`NormalizeDomain`, `GetReportDetail` y `ListReportHistory` aplican la misma normalización: recortan espacios y punto final y convierten el dominio a minúsculas invariantes. El historial conserva `items` para los clientes actuales y agrega `pending_items` y `validated_items` con sus respectivos recuentos. `total_count` cuenta solo pendientes y validados; los descartados no forman parte de los antecedentes activos. El detalle y cada entrada incluyen `evidence_references`.
+`reports.proto` conserva el contrato anterior. `report_workflow.proto` agrega el paquete `scamradar.reports.v1` y los métodos `CreateReport`, `GetReport`, `ListPendingReports` y `ReviewReport`. La creación y lectura nuevas usan identidad interna; la lectura por propietario/administrador y la revisión administrativa se describen en [docs/report-workflow.md](docs/report-workflow.md).
+
+`NormalizeDomain`, `GetReportDetail` y `ListReportHistory` permanecen como consultas legacy: no exigen metadata de identidad y no exponen la nueva descripción ni el propietario. El comportamiento de consultas por dominio y paginación existente se mantiene.
+
+## Errores de revisión y entrega
+
+- `INVALID_ARGUMENT`: dominio, identificador, paginación, decisión, motivo o versión no válidos.
+- `NOT_FOUND`: reporte inexistente o no disponible para el usuario.
+- `PERMISSION_DENIED` / `UNAUTHENTICATED`: rol o metadata interna no válidos.
+- `ABORTED`: conflicto de versión o repetición de una revisión diferente.
+- `UNAVAILABLE`: la revisión está guardada pero su evento todavía no fue confirmado; repetir la misma solicitud no crea otra revisión.
+- `INTERNAL`: error inesperado de persistencia o ejecución.
+
+## Evento `ReportValidated`
+
+Al validar un reporte se persiste primero una fila de outbox en la misma transacción que la revisión. El productor publica al exchange durable topic `scamradar.events`, clave `report.validated.v1`; no declara una cola de consumidor. El sobre y la política de reintentos se documentan en [docs/report-workflow.md](docs/report-workflow.md). Descartar un reporte no genera evento.
+
+Las filas que agoten cinco intentos del dispatcher quedan pendientes para revisión operativa manual; el worker no reintenta esas filas indefinidamente. La confirmación del broker no demuestra que un consumidor haya procesado el mensaje.
+
+## Verificación
+
+Para la suite .NET aislada, use `Dockerfile.test` desde la raíz. La cobertura configurada exige 60 % de líneas agregadas:
+
+```bash
+docker build -f Dockerfile.test -t scamradar-reports-tests .
+```
+
+Para la prueba de integración con PostgreSQL y RabbitMQ, prepare un archivo local no versionado con `TEST_DATABASE_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` y `REPORTS_INTERNAL_TOKEN`, y ejecute:
+
+```bash
+docker compose --env-file <archivo-local> -f compose.test.yaml up --build --abort-on-container-exit --exit-code-from integration-tests
+```
+
+La configuración levanta servicios en una red Docker interna sin publicar puertos y usa almacenamiento temporal para PostgreSQL. La evidencia de ejecución está en [report-verification.md](docs/report-verification.md).
+
+`NormalizeDomain`, `GetReportDetail` y `ListReportHistory` aplican la misma normalización: recortan espacios y punto final, convierten dominios internacionales a IDNA y usan minúsculas ASCII. El historial conserva `items` para los clientes actuales y agrega `pending_items` y `validated_items` con sus respectivos recuentos. `total_count` cuenta solo pendientes y validados; los descartados no forman parte de los antecedentes activos. El detalle y cada entrada incluyen `evidence_references`.
 
 Los RPCs devuelven errores gRPC explícitos:
 
 - `INVALID_ARGUMENT`: dominio, identificador, paginación o solicitud de revisión inválidos.
-- `NOT_FOUND`: reporte inexistente o reporte que ya no está pendiente para revisión.
+- `NOT_FOUND`: reporte inexistente o no disponible para el usuario.
 - `INTERNAL`: error de acceso a PostgreSQL; nunca se devuelve un resultado vacío como si la consulta hubiera sido correcta.
 - `UNAVAILABLE`: el cambio del reporte se guardó, pero el evento no pudo entregarse después de agotar los reintentos.
 
-## Eventos hacia Tracking
-
-Al completar un cambio administrativo de estado se publica un mensaje JSON con este esquema:
-
-```json
-{
-  "eventId": "uuid",
-  "reportId": "uuid",
-  "domain": "example.com",
-  "status": "Validated",
-  "changedAt": "fecha-hora UTC ISO 8601",
-  "evidenceReferences": ["referencia"]
-}
-```
-
-La publicación persistente usa el exchange topic durable `tracking.events`, la cola durable `tracking.reports` y la clave `reports.changed`. Se requiere confirmación del broker antes de considerar entregado el evento. Ante errores de conexión, transporte o timeout se realizan hasta tres intentos por defecto; un timeout puede tener resultado ambiguo, por lo que los consumidores deben deduplicar usando `eventId`. Si todos fallan, el RPC responde `UNAVAILABLE`; el cambio ya persistido no se revierte. Este servicio no publica notificaciones.
-
-Variables opcionales para la API: `RABBITMQ_PORT` (5672), `RABBITMQ_EXCHANGE` (`tracking.events`), `RABBITMQ_QUEUE` (`tracking.reports`), `RABBITMQ_ROUTING_KEY` (`reports.changed`), `RABBITMQ_MAX_ATTEMPTS` (3), `RABBITMQ_TIMEOUT_SECONDS` (5) y `RABBITMQ_RETRY_DELAY_MS` (200). Se pueden configurar en el entorno o en User Secrets; nunca se deben versionar credenciales.
+Variables de RabbitMQ disponibles para la API: `RABBITMQ_HOST`, `RABBITMQ_PORT` (5672), `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_EXCHANGE` (`scamradar.events`), `RABBITMQ_ROUTING_KEY` (`report.validated.v1`), `RABBITMQ_MAX_ATTEMPTS` (3 por intento de transporte), `RABBITMQ_TIMEOUT_SECONDS` (5) y `RABBITMQ_RETRY_DELAY_MS` (200). Las credenciales se inyectan desde el entorno o User Secrets; nunca se versionan.
 
 ## Seguridad
 

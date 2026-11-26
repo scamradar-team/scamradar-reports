@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: scamradar_reports_test
+      POSTGRES_USER: scamradar_test
+      POSTGRES_PASSWORD: ${TEST_DATABASE_PASSWORD:?Configura TEST_DATABASE_PASSWORD}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scamradar_test -d scamradar_reports_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [integration]
+
+  rabbitmq:
+    image: rabbitmq:3-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Configura RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Configura RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [integration]
+
+  reports:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment: &api-environment
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: scamradar_reports_test
+      POSTGRES_USER: scamradar_test
+      POSTGRES_PASSWORD: ${TEST_DATABASE_PASSWORD:?Configura TEST_DATABASE_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?Configura RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Configura RABBITMQ_PASSWORD}
+      REPORTS_INTERNAL_TOKEN: ${REPORTS_INTERNAL_TOKEN:?Configura REPORTS_INTERNAL_TOKEN}
+    entrypoint: ["/bin/sh", "-c", "dotnet ScamRadar.Reports.Api.dll --migrate-only && dotnet ScamRadar.Reports.Api.dll --migrate-only && exec dotnet ScamRadar.Reports.Api.dll"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [integration]
+
+  integration-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.integration
+    environment:
+      <<: *api-environment
+      TEST_DATABASE_PASSWORD: ${TEST_DATABASE_PASSWORD:?Configura TEST_DATABASE_PASSWORD}
+    depends_on:
+      reports:
+        condition: service_started
+    networks: [integration]
+
+networks:
+  integration:
+    internal: true

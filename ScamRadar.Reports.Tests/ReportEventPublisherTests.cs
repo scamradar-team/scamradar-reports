@@ -69,6 +69,33 @@ public sealed class ReportEventPublisherTests
             RetryDelayMilliseconds = 0
         }));
 
+    [Fact]
+    public async Task ValidatedEnvelopeMatchesTrackingWithoutPrivateData()
+    {
+        var transport = new FakeTransport();
+        var message = CreateEvent() with { CorrelationId = "traza-prueba" };
+        await CreatePublisher(transport, 1).PublishAsync(message, CancellationToken.None);
+        using var json = JsonDocument.Parse(Assert.Single(transport.Payloads));
+        var root = json.RootElement;
+        Assert.Equal(6, root.EnumerateObject().Count());
+        Assert.Equal("ReportValidated", root.GetProperty("eventType").GetString());
+        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("traza-prueba", root.GetProperty("correlationId").GetString());
+        Assert.Equal(message.ChangedAt, root.GetProperty("occurredAt").GetDateTime());
+        Assert.Equal(message.ReportId.ToString(), root.GetProperty("payload").GetProperty("reportId").GetString());
+        Assert.Equal(message.Domain, root.GetProperty("payload").GetProperty("domain").GetString());
+        Assert.Equal(2, root.GetProperty("payload").EnumerateObject().Count());
+    }
+
+    [Fact]
+    public async Task DiscardedReportsDoNotPublishValidationEvents()
+    {
+        var transport = new FakeTransport();
+        await CreatePublisher(transport, 1).PublishAsync(CreateEvent() with { Status = ReportReviewStatus.Discarded },
+            CancellationToken.None);
+        Assert.Empty(transport.Payloads);
+    }
+
     private static ReportChangedEvent CreateEvent() =>
         new(Guid.NewGuid(), Guid.NewGuid(), "example.com", ReportReviewStatus.Validated,
             DateTime.UtcNow, ["https://evidence.example/report"]);
