@@ -6,9 +6,12 @@ namespace ScamRadar.Reports.Api.Data;
 public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options) : DbContext(options)
 {
     public DbSet<Report> Reports => Set<Report>();
+    public DbSet<ReportReview> ReportReviews => Set<ReportReview>();
+    public DbSet<ReportOutboxEvent> ReportOutbox => Set<ReportOutboxEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        ReportWorkflowMapping.Configure(modelBuilder);
         var report = modelBuilder.Entity<Report>();
         report.ToTable("reports");
         report.HasKey(item => item.Id);

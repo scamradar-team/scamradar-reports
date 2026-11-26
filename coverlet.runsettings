@@ -8,9 +8,8 @@
           <ExcludeByFile>
             **/obj/**/*.cs,
             **/bin/**/*.cs,
-            **/Program.cs,
             **/Protos/*.cs,
-            **/Migrations/*.cs
+            **/Migrations/*.Designer.cs
           </ExcludeByFile>
           <Include>
             <ModulePath>.*ScamRadar\.Reports\.Api.*</ModulePath>

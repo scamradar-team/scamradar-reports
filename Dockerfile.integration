@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /workspace
+COPY tests/integration/requirements.txt /workspace/requirements.txt
+RUN pip install --no-cache-dir -r /workspace/requirements.txt
+COPY ScamRadar.Reports.Api/Protos/ /workspace/protos/Protos/
+COPY tests/integration/ /workspace/tests/integration/
+ENV PYTHONPATH=/workspace/tests/integration:/tmp/generated
+ENTRYPOINT ["sh", "/workspace/tests/integration/run.sh"]

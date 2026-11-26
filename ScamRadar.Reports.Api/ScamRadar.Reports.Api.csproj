@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Protobuf Include="Protos\reports.proto" GrpcServices="Server" />
+    <Protobuf Include="Protos\report_workflow.proto" GrpcServices="Server" />
   </ItemGroup>
 
   <ItemGroup>

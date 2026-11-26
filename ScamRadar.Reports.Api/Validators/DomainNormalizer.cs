@@ -9,7 +9,8 @@ public sealed class DomainNormalizer
             throw new ArgumentException("Domain is required.", nameof(domain));
         }
 
-        return domain.Trim().TrimEnd('.').ToLowerInvariant();
+        try { return new System.Globalization.IdnMapping().GetAscii(domain.Trim().TrimEnd('.')).ToLowerInvariant(); }
+        catch (ArgumentException) { return string.Empty; }
     }
 
     public bool IsDomainValid(string domain)
@@ -20,10 +21,10 @@ public sealed class DomainNormalizer
         }
 
         var labels = domain.Split('.');
-        return labels.Length > 1 && labels.All(label =>
+        return labels.Length > 1 && labels[^1].Length >= 2 && !System.Net.IPAddress.TryParse(domain, out _) && labels.All(label =>
             label.Length is > 0 and <= 63 &&
             label[0] != '-' &&
             label[^1] != '-' &&
-            label.All(character => char.IsLetterOrDigit(character) || character == '-'));
+            label.All(character => char.IsAsciiLetterOrDigit(character) || character == '-'));
     }
 }

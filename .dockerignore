@@ -5,3 +5,7 @@
 tests/
 README.md
 docs/
+.env
+.env.*
+**/TestResults/
+**/coverage*/

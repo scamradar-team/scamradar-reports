@@ -20,6 +20,14 @@ El Job `reports-migrate` y PostgreSQL reciben configuración sin valores version
 
 El servicio también acepta `ConnectionStrings__ReportsDb` o `DATABASE_URL` como cadena completa. Si se usa una de esas opciones, debe inyectarse desde un Secret externo; tiene precedencia sobre las variables `POSTGRES_*`. Se rechazan valores vacíos y placeholders. No incluya credenciales en Git, imágenes, argumentos de línea de comandos ni logs.
 
+## Esquema del flujo SR-T010
+
+La migración `20261126000000_ReportWorkflow` mantiene la tabla `reports` y agrega `owner_id` nullable, `description` y `version` con valor inicial 1. Crea `report_reviews` para registrar la decisión, motivo, revisor autenticado, fecha y versión previa; la relación restringe el borrado de reportes con historial. Crea `report_outbox` para persistir el evento de validación con su correlación, fecha, número de intentos y fechas de publicación/próximo intento. Ambas tablas tienen una fila como máximo por reporte mediante índices únicos.
+
+Los registros legacy no reciben propietario; su nueva descripción queda vacía. Los que ya estaban revisados generan historial cuando tienen estado, motivo y fecha coherentes y quedan en versión 2. La migración no crea outbox para reportes validados históricos.
+
+La transición de estado y la inserción en outbox se guardan mediante el mismo `SaveChanges` de EF Core. `reports.version` actúa como token de concurrencia optimista. La entrega RabbitMQ ocurre después del commit y se recupera consultando la outbox; cinco intentos fallidos dejan la fila para gestión manual, sin reintento automático ilimitado. El contrato operativo está en [report-workflow.md](report-workflow.md).
+
 ## Ejecutar migraciones
 
 Para un despliegue Kubernetes desde una base recién provisionada:

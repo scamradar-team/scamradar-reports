@@ -15,6 +15,12 @@ builder.Services.AddDbContext<ReportsDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("ReportsDb")));
 builder.Services.AddSingleton<DomainNormalizer>();
 builder.Services.AddSingleton<ReportRequestValidator>();
+builder.Services.Configure<ScamRadar.Reports.Api.Security.ReportsSecurityOptions>(options =>
+    options.InternalToken = builder.Configuration["REPORTS_INTERNAL_TOKEN"] ?? string.Empty);
+builder.Services.AddSingleton<ScamRadar.Reports.Api.Security.ReportsIdentity>();
+builder.Services.AddScoped<ReportOutboxDispatcher>();
+builder.Services.AddScoped<ReportWorkflow>();
+builder.Services.AddHostedService<ReportOutboxWorker>();
 builder.Services.Configure<ReportEventPublisherOptions>(options =>
 {
     options.Host = builder.Configuration["RABBITMQ_HOST"] ?? string.Empty;
@@ -43,6 +49,7 @@ if (args.Contains("--migrate-only", StringComparer.Ordinal))
 }
 
 app.MapGrpcService<ReportsService>();
+app.MapGrpcService<ReportWorkflowService>();
 app.MapGet("/", () => "Communication with gRPC endpoints must be made through a gRPC client.");
 
 app.Run();

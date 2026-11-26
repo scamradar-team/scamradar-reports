@@ -10,7 +10,7 @@ using ScamRadar.Reports.Api.Validators;
 
 namespace ScamRadar.Reports.Tests;
 
-public sealed class ReportsServiceTests
+public sealed partial class ReportsServiceTests
 {
     [Fact]
     public async Task GetReportDetailFindsReportByNormalizedDomainAndId()
@@ -88,92 +88,6 @@ public sealed class ReportsServiceTests
         Assert.DoesNotContain(response.Items, item => item.ReviewStatus == ReviewStatus.Discarded);
     }
 
-    [Fact]
-    public async Task ReviewAdministrativePersistsDecisionReasonAndTimestamp()
-    {
-        await using var database = CreateDatabase();
-        var report = CreateReport("example.com");
-        database.Reports.Add(report);
-        await database.SaveChangesAsync();
-        var service = CreateService(database);
-
-        var response = await service.ReviewAdministrative(new ReviewAdministrativeRequest
-        {
-            ReportId = report.Id.ToString(),
-            Status = ReviewStatus.Discarded,
-            Comment = "Evidence could not be verified."
-        }, CreateCallContext());
-        var savedReport = await database.Reports.SingleAsync();
-
-        Assert.True(response.Success);
-        Assert.Equal(ReportReviewStatus.Discarded, savedReport.Status);
-        Assert.Equal("Evidence could not be verified.", savedReport.ReviewReason);
-        Assert.NotNull(savedReport.ReviewedAt);
-        Assert.Equal(DateTime.Parse(response.UpdatedAt).ToUniversalTime(), savedReport.ReviewedAt);
-    }
-
-    [Fact]
-    public async Task ReviewAdministrativePublishesReportChangeEvent()
-    {
-        await using var database = CreateDatabase();
-        var report = CreateReport("example.com");
-        report.EvidenceReferences = ["https://evidence.example/report"];
-        database.Reports.Add(report);
-        await database.SaveChangesAsync();
-        var publisher = new RecordingReportEventPublisher();
-        var service = CreateService(database, publisher);
-
-        await service.ReviewAdministrative(new ReviewAdministrativeRequest
-        {
-            ReportId = report.Id.ToString(),
-            Status = ReviewStatus.Validated,
-            Comment = "Verified"
-        }, CreateCallContext());
-
-        var published = Assert.Single(publisher.PublishedEvents);
-        Assert.Equal(report.Id, published.ReportId);
-        Assert.Equal(ReportReviewStatus.Validated, published.Status);
-        Assert.Equal(report.EvidenceReferences, published.EvidenceReferences);
-    }
-
-    [Fact]
-    public async Task ReviewAdministrativeReturnsUnavailableWhenEventDeliveryFails()
-    {
-        await using var database = CreateDatabase();
-        var report = CreateReport("example.com");
-        database.Reports.Add(report);
-        await database.SaveChangesAsync();
-        var publisher = new RecordingReportEventPublisher
-        {
-            Failure = new ReportEventTransportException("transport failed")
-        };
-        var service = CreateService(database, publisher);
-
-        var exception = await Assert.ThrowsAsync<RpcException>(() => service.ReviewAdministrative(
-            new ReviewAdministrativeRequest
-            {
-                ReportId = report.Id.ToString(),
-                Status = ReviewStatus.Validated,
-                Comment = "Verified"
-            }, CreateCallContext()));
-
-        Assert.Equal(StatusCode.Unavailable, exception.StatusCode);
-        Assert.Equal(ReportReviewStatus.Validated, (await database.Reports.SingleAsync()).Status);
-    }
-
-    [Fact]
-    public async Task ReviewAdministrativeRejectsPendingAsDecision()
-    {
-        await using var database = CreateDatabase();
-        var service = CreateService(database);
-
-        var exception = await Assert.ThrowsAsync<RpcException>(() => service.ReviewAdministrative(
-            new ReviewAdministrativeRequest { ReportId = Guid.NewGuid().ToString(), Status = ReviewStatus.Pending },
-            CreateCallContext()));
-
-        Assert.Equal(StatusCode.InvalidArgument, exception.StatusCode);
-    }
-
     private static ReportsDbContext CreateDatabase() =>
         new(new DbContextOptionsBuilder<ReportsDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -183,7 +97,7 @@ public sealed class ReportsServiceTests
         ReportsDbContext database,
         IReportEventPublisher? publisher = null) =>
         new(database, new DomainNormalizer(), new ReportRequestValidator(),
-            publisher ?? new RecordingReportEventPublisher(), NullLogger<ReportsService>.Instance);
+            publisher ?? new RecordingReportEventPublisher(), NullLogger<ReportsService>.Instance, TestCalls.Security);
 
     private static Report CreateReport(string domain) => new()
     {
@@ -194,16 +108,5 @@ public sealed class ReportsServiceTests
         CreatedAt = DateTime.UtcNow
     };
 
-    private static ServerCallContext CreateCallContext() => TestServerCallContext.Create(
-        method: "test",
-        host: "localhost",
-        deadline: DateTime.UtcNow.AddMinutes(1),
-        requestHeaders: new Metadata(),
-        cancellationToken: CancellationToken.None,
-        peer: "ipv4:127.0.0.1:8080",
-        authContext: null,
-        contextPropagationToken: null,
-        writeHeadersFunc: _ => Task.CompletedTask,
-        writeOptionsGetter: () => new WriteOptions(),
-        writeOptionsSetter: _ => { });
+    private static ServerCallContext CreateCallContext() => TestCalls.Create();
 }
