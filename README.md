@@ -64,8 +64,24 @@ La migración `AddEvidenceReferences` añade `evidence_references` como arreglo 
 ## Ejecutar pruebas
 
 ```bash
-dotnet test --settings coverlet.runsettings --collect:"XPlat Code Coverage"
+docker build -f Dockerfile.test --target validation --build-arg COVERAGE_THRESHOLD=60 -t scamradar-reports:validation .
+docker build -t scamradar-reports:ci .
 ```
+
+El target de validación restaura y compila la solución completa y ejecuta xUnit con
+Coverlet, exigiendo al menos 60 % de cobertura de líneas. CI usa los mismos dos
+comandos y añade la integración real de compose.test.yaml: el primero falla si no
+se cumple el umbral; el segundo construye la imagen runtime. `Dockerfile` conserva `runtime` como stage final predeterminado.
+
+Para comprobar que el límite de cobertura provoca un fallo cuando no se alcanza,
+se puede probar localmente con 100 %. La construcción del target debe terminar con
+error; el override no modifica archivos del repositorio:
+
+```bash
+docker build -f Dockerfile.test --target validation --build-arg COVERAGE_THRESHOLD=100 -t scamradar-reports:coverage-negative .
+```
+
+La guía [docs/quality.md](docs/quality.md) documenta versiones, automatización, arranque y controles negativos.
 
 ## Contratos gRPC
 
@@ -90,13 +106,7 @@ Las filas que agoten cinco intentos del dispatcher quedan pendientes para revisi
 
 ## Verificación
 
-Para la suite .NET aislada, use `Dockerfile.test` desde la raíz. La cobertura configurada exige 60 % de líneas agregadas:
-
-```bash
-docker build -f Dockerfile.test -t scamradar-reports-tests .
-```
-
-Para la prueba de integración con PostgreSQL y RabbitMQ, prepare un archivo local no versionado con `TEST_DATABASE_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` y `REPORTS_INTERNAL_TOKEN`, y ejecute:
+Para la integración con PostgreSQL y RabbitMQ, prepare un archivo local no versionado con `TEST_DATABASE_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` y `REPORTS_INTERNAL_TOKEN`, y ejecute:
 
 ```bash
 docker compose --env-file <archivo-local> -f compose.test.yaml up --build --abort-on-container-exit --exit-code-from integration-tests

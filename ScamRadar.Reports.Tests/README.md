@@ -16,4 +16,12 @@ Proyecto xUnit para pruebas unitarias y de servicio del API. Usa .NET 8, EF Core
 - `ReportMigrationTests.cs`: compara el snapshot versionado con el modelo PostgreSQL actual sin abrir una conexión.
 - `ScamRadar.Reports.Tests.csproj`: dependencias, exclusiones de cobertura y referencia al API.
 
-El 26 de noviembre de 2026 se aprobaron 62 pruebas .NET, con 69,06 % de cobertura de líneas; la evidencia está en [report-verification.md](../docs/report-verification.md). `Dockerfile.test` ejecuta la solución .NET con cobertura configurada; `compose.test.yaml` y `tests/integration/` ejecutan pruebas con PostgreSQL y RabbitMQ. Los comandos y variables requeridas están en el [README raíz](../README.md). Cualquier resultado debe informarse con el comando y estado reales.
+`Dockerfile.test` define el target `validation`: restaura y compila la solución,
+ejecuta todas las pruebas xUnit y exige el umbral de líneas recibido por
+`COVERAGE_THRESHOLD` (60 por defecto). El workflow de CI usa ese mismo target y
+construye después la imagen runtime y ejecuta la integración real. Los comandos están en el [README raíz](../README.md).
+`compose.test.yaml` y `tests/integration/` cubren PostgreSQL y RabbitMQ reales; son
+una medición separada de la cobertura unitaria y requieren las variables
+temporales documentadas allí. La ejecución local de esta rama y los controles negativos se documentan en
+[quality.md](../docs/quality.md). La evidencia anterior permanece en
+[report-verification.md](../docs/report-verification.md).
