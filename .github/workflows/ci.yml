@@ -14,11 +14,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CI_ENV_FILE: ${{ runner.temp }}/reports-ci.env
       COMPOSE_PROJECT_NAME: reports-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Obtener repositorio
         uses: actions/checkout@v4
+      - name: Configurar archivo temporal
+        run: echo "CI_ENV_FILE=$RUNNER_TEMP/reports-ci.env" >> "$GITHUB_ENV"
       - name: Compilar y comprobar pruebas y cobertura
         run: docker build -f Dockerfile.test --target validation --build-arg COVERAGE_THRESHOLD=60 -t scamradar-reports:validation .
       - name: Construir imagen de producción
@@ -44,6 +45,7 @@ jobs:
       - name: Retirar recursos y credenciales temporales
         if: always()
         run: |
+          CI_ENV_FILE="${CI_ENV_FILE:-$RUNNER_TEMP/reports-ci.env}"
           trap 'rm -f "$CI_ENV_FILE"' EXIT
           if [ -f "$CI_ENV_FILE" ]; then
             docker compose --env-file "$CI_ENV_FILE" -f compose.test.yaml down --volumes
