@@ -35,4 +35,4 @@ El productor declara únicamente el exchange durable topic `scamradar.events` y 
 
 ## Ejecución y validación
 
-La configuración de base de datos y migraciones se explica en [database.md](database.md). Los comandos locales de build/test y Docker deben considerarse instrucciones, no evidencia de que se hayan ejecutado en esta rama. La validación integral de la tarea queda pendiente hasta contar con la configuración de pruebas Docker y revisar los resultados de integración.
+La configuración de base de datos y migraciones se explica en [database.md](database.md). Los comandos equivalentes al pipeline, las versiones y los resultados de validación local se consolidan en [quality.md](quality.md).

@@ -11,19 +11,40 @@ permissions:
 
 jobs:
   build-test-image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI_ENV_FILE: ${{ runner.temp }}/reports-ci.env
+      COMPOSE_PROJECT_NAME: reports-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Check out repository
+      - name: Obtener repositorio
         uses: actions/checkout@v4
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: Restore
-        run: dotnet restore ScamRadar.Reports.sln
-      - name: Build
-        run: dotnet build ScamRadar.Reports.sln --configuration Release --no-restore
-      - name: Test with coverage threshold
-        run: dotnet test ScamRadar.Reports.sln --configuration Release --no-build /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total
-      - name: Build Docker image
+      - name: Compilar y comprobar pruebas y cobertura
+        run: docker build -f Dockerfile.test --target validation --build-arg COVERAGE_THRESHOLD=60 -t scamradar-reports:validation .
+      - name: Construir imagen de producción
         run: docker build -t scamradar-reports:ci .
+      - name: Generar credenciales temporales
+        run: |
+          python3 - <<'PYTHON'
+          import os, secrets
+          from pathlib import Path
+          path = Path(os.environ["CI_ENV_FILE"])
+          path.write_text(
+              f"TEST_DATABASE_PASSWORD={secrets.token_hex(24)}\n"
+              "RABBITMQ_USER=verification\n"
+              f"RABBITMQ_PASSWORD={secrets.token_hex(24)}\n"
+              f"REPORTS_INTERNAL_TOKEN={secrets.token_hex(32)}\n"
+          )
+          path.chmod(0o600)
+          PYTHON
+      - name: Comprobar arranque, migraciones y contratos reales
+        run: >-
+          docker compose --env-file "$CI_ENV_FILE" -f compose.test.yaml
+          up --build --abort-on-container-exit --exit-code-from integration-tests
+      - name: Retirar recursos y credenciales temporales
+        if: always()
+        run: |
+          trap 'rm -f "$CI_ENV_FILE"' EXIT
+          if [ -f "$CI_ENV_FILE" ]; then
+            docker compose --env-file "$CI_ENV_FILE" -f compose.test.yaml down --volumes
+          fi

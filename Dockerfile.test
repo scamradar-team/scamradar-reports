@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:8.0
+FROM mcr.microsoft.com/dotnet/sdk:8.0.428 AS validation
 WORKDIR /src
 COPY ScamRadar.Reports.Api/ScamRadar.Reports.Api.csproj ScamRadar.Reports.Api/
 COPY ScamRadar.Reports.Tests/ScamRadar.Reports.Tests.csproj ScamRadar.Reports.Tests/
@@ -6,6 +6,8 @@ COPY ScamRadar.Reports.sln ./
 RUN dotnet restore ScamRadar.Reports.sln
 COPY ScamRadar.Reports.Api/ ScamRadar.Reports.Api/
 COPY ScamRadar.Reports.Tests/ ScamRadar.Reports.Tests/
-RUN dotnet test ScamRadar.Reports.sln --configuration Release --no-restore \
+ARG COVERAGE_THRESHOLD=60
+RUN dotnet build ScamRadar.Reports.sln --configuration Release --no-restore
+RUN dotnet test ScamRadar.Reports.sln --configuration Release --no-build \
     /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura \
-    /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total
+    /p:Threshold=${COVERAGE_THRESHOLD} /p:ThresholdType=line /p:ThresholdStat=total
