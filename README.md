@@ -130,3 +130,4 @@ Variables de RabbitMQ disponibles para la API: `RABBITMQ_HOST`, `RABBITMQ_PORT` 
 - No se incluyen contraseñas, tokens ni URIs reales en el repositorio.
 - La configuración sensible se resuelve desde variables de entorno del sistema.
 - El entorno de desarrollo apunta al contenedor PostgreSQL local por medio de la cadena de conexión del servicio.
+- [Cierre de regresión y pipelines (SR-T022)](docs/regression-sr-t022.md)
